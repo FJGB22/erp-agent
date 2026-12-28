@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ERP agent</title>
+<style>
+  :root { color-scheme: light dark; --bg: light-dark(#fff, #10151b); --ink: light-dark(#14202b, #e9eef2);
+    --muted: light-dark(#566573, #9fb0bf); --line: light-dark(#d5dce2, #2c3742); --accent: light-dark(#0b5cad, #6cb2ff);
+    --panel: light-dark(#f3f6f9, #18212a); --error: light-dark(#b3261e, #ff8a80); }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 system-ui, sans-serif; }
+  main { max-width: 760px; margin: auto; padding: 32px 16px 64px; }
+  h1 { font-size: 30px; line-height: 1.15; margin: 0 0 4px; }
+  p { margin: 0 0 16px; } .muted { color: var(--muted); font-size: 14px; }
+  label { display: block; font-weight: 600; margin: 16px 0 6px; }
+  input, textarea, button { font: inherit; color: inherit; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+  input, textarea { width: 100%; padding: 10px 12px; } textarea { min-height: 76px; resize: vertical; }
+  button { padding: 10px 16px; min-height: 44px; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: wait; }
+  #send { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 600; margin-top: 12px; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  #examples { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  #examples button { font-size: 14px; text-align: left; }
+  #reply { margin-top: 28px; border-top: 1px solid var(--line); padding-top: 20px; }
+  #text { font-size: 19px; white-space: pre-wrap; } #text.error { color: var(--error); }
+  details { background: var(--panel); border-radius: 6px; padding: 10px 14px; margin-top: 10px; }
+  summary { cursor: pointer; font-weight: 600; overflow-wrap: anywhere; }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; margin-top: 8px; font-size: 14px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 4px 18px 4px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  td.n, th.n { text-align: right; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Ask the ERP</h1>
+  <p class="muted">Demo with made-up data. The model chooses the query; the figures come from the database.</p>
+
+  <form id="form">
+    <label for="key">API key</label>
+    <input id="key" type="password" autocomplete="off" required>
+    <label for="question">Question</label>
+    <textarea id="question" maxlength="500" spellcheck="false" required></textarea>
+    <div id="examples"></div>
+    <button id="send">Ask</button>
+  </form>
+
+  <section id="reply" aria-live="polite" hidden>
+    <p id="text"></p>
+    <h2 id="proof" class="muted" hidden>Where the figures come from</h2>
+    <div id="steps"></div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const EXAMPLES = [
+  "Cabang mana yang penjualannya paling tinggi bulan ini?",
+  "Stok apa yang habis di Jakarta?",
+  "Buat laporan cash flow bulan ini.",
+  "Berapa perkiraan uang masuk bulan depan?",
+];
+
+// Model output and database values go in through textContent, never innerHTML, so text that
+// looks like HTML cannot run.
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+function show(value) {
+  return typeof value === "number" ? value.toLocaleString("id-ID") : String(value);
+}
+
+function table(output) {
+  const rows = Array.isArray(output) ? output : [output];
+  if (rows.length === 0) return element("p", "No rows.");
+  const result = element("table");
+  const head = result.insertRow();
+  const columns = Object.keys(rows[0]);
+  const kind = (column) => (typeof rows[0][column] === "number" ? "n" : "");
+  for (const column of columns) head.append(element("th", column, kind(column)));
+  for (const row of rows) {
+    const line = result.insertRow();
+    for (const column of columns) line.append(element("td", show(row[column]), kind(column)));
+  }
+  const wrapper = element("div", undefined, "scroll");
+  wrapper.append(result);
+  return wrapper;
+}
+
+function showStep(step) {
+  const args = Object.entries(step.args).map(([name, value]) => `${name}: ${value}`).join(", ");
+  const box = element("details");
+  box.open = true;
+  box.append(element("summary", args ? `${step.tool} (${args})` : step.tool));
+  box.append("error" in step.result ? element("p", step.result.error) : table(step.result.output));
+  return box;
+}
+
+function showReply(text, steps, failed) {
+  $("reply").hidden = false;
+  $("text").textContent = text;
+  $("text").className = failed ? "error" : "";
+  $("proof").hidden = steps.length === 0;
+  $("steps").replaceChildren(...steps.map(showStep));
+}
+
+for (const example of EXAMPLES) {
+  const button = element("button", example);
+  button.type = "button";
+  button.onclick = () => { $("question").value = example; };
+  $("examples").append(button);
+}
+
+$("form").onsubmit = async (event) => {
+  event.preventDefault();
+  $("send").disabled = true;
+  showReply("Working…", [], false);
+  try {
+    const response = await fetch("/api/ask", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-API-Key": $("key").value },
+      body: JSON.stringify({ question: $("question").value }),
+    });
+    const body = await response.json();
+    if (response.ok) showReply(body.answer, body.steps, false);
+    else showReply(body.error, [], true);
+  } catch {
+    showReply("The server did not answer. Is it still running?", [], true);
+  } finally {
+    $("send").disabled = false;
+  }
+};
+</script>
+</body>
+</html>
