@@ -57,6 +57,8 @@ def check(case: Case, answer: Answer) -> list[str]:
     problems = []
     if not answer.text.strip() or answer.text == GAVE_UP:
         problems.append("Answer text is blank or GAVE_UP")
+    if answer.unverified:
+        problems.append(f"Answer text has unverified amounts: {answer.unverified}")
     for tool, args in case.expected:
         found = False
         for step in answer.steps:

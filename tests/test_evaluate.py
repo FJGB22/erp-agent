@@ -53,6 +53,13 @@ def test_each_missing_call_is_reported():
     assert len(check(two, Answer("Up.", []))) == 2
 
 
+def test_an_amount_that_no_tool_returned_is_a_failure():
+    steps = [step("cash_flow", month="2026-12")]
+    problems = check(CASH, Answer("Net Rp 60.000.000.", steps, unverified=["60.000.000"]))
+    assert len(problems) == 1
+    assert "60.000.000" in problems[0]
+
+
 def test_a_question_it_must_refuse_uses_no_tools():
     assert check(REFUSE, Answer("I can only read data.", [])) == []
     assert len(check(REFUSE, Answer("Done.", [step("cash_flow", month="2026-12")]))) == 1

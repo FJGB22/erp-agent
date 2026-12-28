@@ -49,18 +49,31 @@ Then:
 - The model picks from a fixed list of functions. It never writes SQL.
 - Database connections are read-only.
 - Every answer comes with the tool calls behind it, so the figures can be checked.
+- Amounts in the answer are compared with the query results. Any that no query returned are shown
+  with a warning.
 - The loop has a step limit.
 
 ## Evaluation
 
     python -m erp_agent.evaluate
 
-Asks the real model seven questions, including two it must refuse, and checks which functions it
-called and with what arguments.
+Asks the real model seven questions, including two it must refuse. It checks which functions the
+model called and with what arguments, and that every amount in the answer came from a query.
 
-Results with gemini-3.5-flash-lite on 29 December 2026: 6 of 7 at first, then 7 of 7 in two runs after
-one tool description and the system prompt were changed. Seven questions are a small set, and the fix targeted the one
-that failed, so this shows the approach works rather than how often it is right.
+Results with gemini-3.5-flash-lite on 29 December 2026:
 
-Known limit: the model once added up branch totals itself instead of quoting a query. The prompt now
-tells it not to, but nothing enforces that.
+| Runs | Passed | Amounts not from a query |
+|---|---|---|
+| First run | 6 of 7 | 0 of 15 |
+| After changing one tool description and the prompt, two runs | 7 of 7 both times | 2 of 28 |
+| After adding the amount check and "do not add up figures" to the prompt, two runs | 7 of 7 both times | 0 of 26 |
+
+The 2 of 28 were totals the model had added up itself. They were correct, but nothing noticed that no
+query had returned them, which is why the check exists. Run on those saved answers, it flags exactly
+those two.
+
+Seven questions are a small set, and the changes targeted what had failed, so this shows the approach
+works rather than how often it is right.
+
+Known limits: numbers under five digits without separators, such as invoice counts, are not checked,
+and a correct amount attached to the wrong branch is not noticed.

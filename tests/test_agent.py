@@ -115,6 +115,15 @@ def test_stops_a_model_that_never_finishes(ran):
     assert len(answer.steps) == MAX_STEPS
 
 
+def test_points_out_an_amount_that_no_tool_returned(monkeypatch):
+    monkeypatch.setattr("erp_agent.agent.run_tool", lambda *_: {"output": {"net": 5_000_000}})
+    gemini = FakeGemini(
+        reply(call("cash_flow", "c1", month="2026-12")),
+        reply(text("Net Rp 5.000.000, jadi setahun Rp 60.000.000.")),
+    )
+    assert ask("Cash flow?", None, gemini, TODAY).unverified == ["60.000.000"]
+
+
 def test_config_tells_the_model_the_date_and_keeps_the_loop_ours():
     config = make_config(TODAY)
     assert "2026-12-28" in config.system_instruction
@@ -133,7 +142,8 @@ def asked():
 def http(asked):
     def fake_ask(question, conn):
         asked.append(question)
-        return Answer("Net 5.", [{"tool": "cash_flow", "args": {}, "result": {"output": 5}}])
+        steps = [{"tool": "cash_flow", "args": {}, "result": {"output": 5}}]
+        return Answer("Net 5.", steps, unverified=["9.000.000"])
 
     return create_app(lambda: nullcontext(None), api_key="k", ask=fake_ask).test_client()
 
@@ -144,6 +154,7 @@ def test_ask_route_returns_the_answer_and_its_steps(http, asked):
     assert response.json == {
         "answer": "Net 5.",
         "steps": [{"tool": "cash_flow", "args": {}, "result": {"output": 5}}],
+        "unverified": ["9.000.000"],
     }
     assert asked == ["Cash flow?"]
 

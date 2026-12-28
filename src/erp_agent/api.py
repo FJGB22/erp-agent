@@ -92,6 +92,6 @@ def create_app(
             return jsonify(error=f"Question must be at most {MAX_QUESTION_LENGTH} characters"), 400
         with open_conn() as conn:
             result = ask(question, conn)
-        return jsonify(answer=result.text, steps=result.steps)
+        return jsonify(answer=result.text, steps=result.steps, unverified=result.unverified)
 
     return app

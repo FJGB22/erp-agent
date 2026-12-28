@@ -14,6 +14,7 @@ from google import genai
 from google.genai import types
 
 from erp_agent.db import connect, database_url
+from erp_agent.figures import unverified_amounts
 from erp_agent.tools import declarations, run_tool
 
 MODEL = "gemini-3.5-flash-lite"
@@ -35,6 +36,8 @@ class Answer:
     text: str
     # Every tool call with its arguments and result, so a person can check the answer.
     steps: list[dict] = field(default_factory=list)
+    # Amounts in the text that no tool returned, as written, in order, each one once.
+    unverified: list[str] = field(default_factory=list)
 
 
 def make_client(api_key: str) -> genai.Client:
@@ -63,7 +66,8 @@ def ask(question: str, conn: psycopg.Connection, client: genai.Client, today: da
     for _ in range(MAX_STEPS):
         response = client.models.generate_content(model=MODEL, contents=contents, config=config)
         if not response.function_calls:
-            return Answer(text=response.text or "", steps=steps)
+            text = response.text or ""
+            return Answer(text=text, steps=steps, unverified=unverified_amounts(text, steps))
         # Sent back unchanged: it carries the thought signature that Gemini checks.
         contents.append(response.candidates[0].content)
         parts = []
@@ -72,7 +76,7 @@ def ask(question: str, conn: psycopg.Connection, client: genai.Client, today: da
             steps.append({"tool": call.name, "args": call.args or {}, "result": output})
             parts.append(tool_response(call, output))
         contents.append(types.Content(role="user", parts=parts))
-    return Answer(text=GAVE_UP, steps=steps)
+    return Answer(text=GAVE_UP, steps=steps, unverified=unverified_amounts(GAVE_UP, steps))
 
 
 def main() -> None:
